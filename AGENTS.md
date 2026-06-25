@@ -3,6 +3,12 @@
 Before making implementation changes, read and follow the repo-wide
 [`CODING_STANDARDS.md`](./CODING_STANDARDS.md).
 
+The translation layer under `src/sdk/` is the core of the gateway and is
+required to stay **100% statically typed** — no `serde_json::Value` or other
+untyped JSON escape hatches outside the allow-listed `src/sdk/types.rs`
+module. See the "Core SDK typing" section in `CODING_STANDARDS.md`. CI runs
+`scripts/check_sdk_typing.py` to enforce this.
+
 ## First-time setup
 
 Run once after cloning to activate the committed git hooks:

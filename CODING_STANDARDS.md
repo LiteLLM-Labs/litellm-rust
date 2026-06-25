@@ -63,6 +63,33 @@ to profile.
 - Tests cover config resolution, auth, non-stream forwarding, and streaming
   forwarding before adding new behavior.
 
+## Core SDK typing
+
+The translation layer in `src/sdk/` is the "core" of the gateway — it decides
+which upstream model a request maps to and shapes the bytes sent to providers.
+A silent type error here is an LLM-translation bug that the user feels. The
+core dir must therefore be **100% statically typed**:
+
+- Transformation request/response inputs cross the SDK boundary as typed Rust
+  structs, never as `serde_json::Value` or `serde_json::Map<String, Value>`.
+  Define new fields on the typed structs in `src/sdk/types.rs`; do not reach
+  into raw JSON inside transformation code.
+- `serde_json::Value`, `serde_json::Map`, `serde_json::from_slice::<Value>`,
+  `Box<dyn Any>`, `Any`, and other untyped escape hatches are forbidden under
+  `src/sdk/` **except** in the single allow-listed file `src/sdk/types.rs`,
+  which is where the opaque passthrough container is declared. Translation
+  code must not read individual fields out of that container.
+- Unknown / future provider fields ride along via the opaque passthrough type
+  declared in `src/sdk/types.rs`. They are serialized back verbatim but are
+  never matched on or read from translation code.
+- HTTP handlers that feed the SDK deserialize raw request bytes directly into
+  the typed SDK structs — they do not parse to `Value` first and then pick
+  fields out by string.
+
+`scripts/check_sdk_typing.py` enforces these rules in CI. Run it locally with
+`python3 scripts/check_sdk_typing.py` before pushing changes that touch
+`src/sdk/`.
+
 ## Repository Root
 
 - Root is for project-level artifacts only: `Cargo.toml`, `Cargo.lock`,
