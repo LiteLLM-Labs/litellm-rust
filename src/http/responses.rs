@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use axum::{body::Bytes, extract::State, http::HeaderMap, response::Response};
-use serde_json::Value;
 
 use crate::{
     errors::GatewayError,
     http::llm,
     proxy::{auth::master_key::require_master_key, state::AppState},
+    sdk::types::ResponsesRequest,
 };
 
 pub async fn responses(
@@ -19,16 +19,17 @@ pub async fn responses(
         state.config.general_settings.master_key.as_deref(),
     )?;
 
-    let body: Value = serde_json::from_slice(&body).map_err(GatewayError::InvalidJson)?;
-    let model = body
-        .get("model")
-        .and_then(Value::as_str)
-        .ok_or(GatewayError::MissingModel)?;
-    let route = state.router.resolve(model)?;
+    let request: ResponsesRequest =
+        serde_json::from_slice(&body).map_err(GatewayError::InvalidJson)?;
+    if request.model.is_empty() {
+        return Err(GatewayError::MissingModel);
+    }
+    let route = state.router.resolve(&request.model)?;
 
-    let prepared = route
-        .handler
-        .transform_request(body, &route.deployment, &headers)?;
+    let prepared =
+        route
+            .handler
+            .transform_responses_request(request, &route.deployment, &headers)?;
     let stream = prepared.stream;
 
     let upstream =

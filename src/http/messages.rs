@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use axum::{body::Bytes, extract::State, http::HeaderMap, response::Response};
-use serde_json::Value;
 
 use crate::{
     errors::GatewayError,
     http::{credential_overrides, llm},
     proxy::{auth::master_key::require_any_gateway_key, state::AppState},
+    sdk::types::MessagesRequest,
 };
 
 pub async fn messages(
@@ -16,16 +16,17 @@ pub async fn messages(
 ) -> Result<Response, GatewayError> {
     require_any_gateway_key(&headers, &state)?;
 
-    let body: Value = serde_json::from_slice(&body).map_err(GatewayError::InvalidJson)?;
-    let model = body
-        .get("model")
-        .and_then(Value::as_str)
-        .ok_or(GatewayError::MissingModel)?;
-    let route = credential_overrides::apply(&state, state.router.resolve(model)?).await?;
+    let request: MessagesRequest =
+        serde_json::from_slice(&body).map_err(GatewayError::InvalidJson)?;
+    if request.model.is_empty() {
+        return Err(GatewayError::MissingModel);
+    }
+    let route = credential_overrides::apply(&state, state.router.resolve(&request.model)?).await?;
 
-    let prepared = route
-        .handler
-        .transform_request(body, &route.deployment, &headers)?;
+    let prepared =
+        route
+            .handler
+            .transform_messages_request(request, &route.deployment, &headers)?;
     let stream = prepared.stream;
 
     let upstream =

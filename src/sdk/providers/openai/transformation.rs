@@ -1,11 +1,11 @@
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue};
-use serde_json::Value;
 
 use crate::{
     errors::GatewayError,
     sdk::{
         providers::transform::{ProviderRequest, Transformation},
         router::Deployment,
+        types::ResponsesRequest,
     },
 };
 
@@ -26,16 +26,20 @@ const FORWARDED_HEADERS: &[&str] = &[
 pub struct OpenAiResponsesTransformation;
 
 impl Transformation for OpenAiResponsesTransformation {
-    fn transform_request(
+    fn provider_id(&self) -> &'static str {
+        "openai"
+    }
+
+    fn transform_responses_request(
         &self,
-        mut body: Value,
+        mut body: ResponsesRequest,
         deployment: &Deployment,
         inbound_headers: &HeaderMap,
     ) -> Result<ProviderRequest, GatewayError> {
-        if body.get("model").and_then(Value::as_str) != Some(deployment.upstream_model.as_str()) {
-            body["model"] = Value::String(deployment.upstream_model.clone());
+        if body.model != deployment.upstream_model {
+            body.model = deployment.upstream_model.clone();
         }
-        let stream = body.get("stream").and_then(Value::as_bool).unwrap_or(false);
+        let stream = body.stream.unwrap_or(false);
 
         let mut headers = HeaderMap::new();
         let bearer = format!("Bearer {}", deployment.api_key);
@@ -84,10 +88,11 @@ impl Transformation for OpenAiResponsesTransformation {
 #[cfg(test)]
 mod tests {
     use axum::http::{header, HeaderMap, HeaderValue};
-    use serde_json::json;
 
     use super::OpenAiResponsesTransformation;
-    use crate::sdk::{providers::transform::Transformation, router::Deployment};
+    use crate::sdk::{
+        providers::transform::Transformation, router::Deployment, types::ResponsesRequest,
+    };
 
     fn deployment() -> Deployment {
         Deployment {
@@ -98,18 +103,22 @@ mod tests {
         }
     }
 
+    fn body(json: &str) -> ResponsesRequest {
+        serde_json::from_str(json).expect("test request")
+    }
+
     #[test]
     fn rewrites_model_and_sets_bearer_auth() {
         let req = OpenAiResponsesTransformation
-            .transform_request(
-                json!({ "model": "gpt-codex", "input": [] }),
+            .transform_responses_request(
+                body(r#"{ "model": "gpt-codex", "input": [] }"#),
                 &deployment(),
                 &HeaderMap::new(),
             )
             .unwrap();
 
-        let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
-        assert_eq!(body["model"], "gpt-5.5");
+        let parsed: ResponsesRequest = serde_json::from_slice(&req.body).unwrap();
+        assert_eq!(parsed.model, "gpt-5.5");
         assert_eq!(
             req.headers.get(header::AUTHORIZATION).unwrap(),
             "Bearer sk-upstream"
@@ -120,8 +129,8 @@ mod tests {
     #[test]
     fn detects_stream_flag() {
         let req = OpenAiResponsesTransformation
-            .transform_request(
-                json!({ "model": "gpt-5.5", "stream": true }),
+            .transform_responses_request(
+                body(r#"{ "model": "gpt-5.5", "stream": true }"#),
                 &deployment(),
                 &HeaderMap::new(),
             )
@@ -136,7 +145,11 @@ mod tests {
         inbound.insert("session-id", HeaderValue::from_static("abc"));
 
         let req = OpenAiResponsesTransformation
-            .transform_request(json!({ "model": "gpt-5.5" }), &deployment(), &inbound)
+            .transform_responses_request(
+                body(r#"{ "model": "gpt-5.5" }"#),
+                &deployment(),
+                &inbound,
+            )
             .unwrap();
 
         assert_eq!(req.headers.get("originator").unwrap(), "codex_exec");
@@ -147,6 +160,9 @@ mod tests {
     fn streaming_response_is_event_stream() {
         let headers =
             OpenAiResponsesTransformation.transform_response_headers(&HeaderMap::new(), true);
-        assert_eq!(headers.get(header::CONTENT_TYPE).unwrap(), "text/event-stream");
+        assert_eq!(
+            headers.get(header::CONTENT_TYPE).unwrap(),
+            "text/event-stream"
+        );
     }
 }

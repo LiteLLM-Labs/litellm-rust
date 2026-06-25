@@ -1,9 +1,14 @@
 use std::{collections::HashMap, sync::Arc};
 
 use axum::http::HeaderMap;
-use serde_json::Value;
 
-use crate::{errors::GatewayError, sdk::router::Deployment};
+use crate::{
+    errors::GatewayError,
+    sdk::{
+        router::Deployment,
+        types::{MessagesRequest, ResponsesRequest},
+    },
+};
 
 pub struct ProviderRequest {
     pub body: Vec<u8>,
@@ -11,13 +16,37 @@ pub struct ProviderRequest {
     pub stream: bool,
 }
 
+/// Translation contract between an upstream provider and the gateway. Each
+/// endpoint method takes a fully typed request body — there is no untyped
+/// `serde_json::Value` boundary into provider code. Providers implement only
+/// the endpoint methods they speak; unrelated endpoints fall through to the
+/// default `UnsupportedEndpoint` error so misroutes surface clearly.
 pub trait Transformation: Send + Sync + 'static {
-    fn transform_request(
+    fn provider_id(&self) -> &'static str;
+
+    fn transform_messages_request(
         &self,
-        body: Value,
-        deployment: &Deployment,
-        inbound_headers: &HeaderMap,
-    ) -> Result<ProviderRequest, GatewayError>;
+        _body: MessagesRequest,
+        _deployment: &Deployment,
+        _inbound_headers: &HeaderMap,
+    ) -> Result<ProviderRequest, GatewayError> {
+        Err(GatewayError::UnsupportedEndpoint {
+            provider_id: self.provider_id().to_owned(),
+            endpoint: "/v1/messages",
+        })
+    }
+
+    fn transform_responses_request(
+        &self,
+        _body: ResponsesRequest,
+        _deployment: &Deployment,
+        _inbound_headers: &HeaderMap,
+    ) -> Result<ProviderRequest, GatewayError> {
+        Err(GatewayError::UnsupportedEndpoint {
+            provider_id: self.provider_id().to_owned(),
+            endpoint: "/v1/responses",
+        })
+    }
 
     fn transform_response_headers(&self, upstream: &HeaderMap, stream: bool) -> HeaderMap;
 }

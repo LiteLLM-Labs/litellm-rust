@@ -41,6 +41,12 @@ pub enum GatewayError {
     #[error("unknown model: {0}")]
     UnknownModel(String),
 
+    #[error("provider {provider_id} does not support the {endpoint} endpoint")]
+    UnsupportedEndpoint {
+        provider_id: String,
+        endpoint: &'static str,
+    },
+
     #[error("mcp server selection is required")]
     MissingMcpServer,
 
@@ -87,6 +93,7 @@ impl GatewayError {
             | Self::UnknownMcpServer(_)
             | Self::UnknownAgent(_)
             | Self::UnknownAgentRun(_)
+            | Self::UnsupportedEndpoint { .. }
             | Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Upstream(_) | Self::Sandbox(_) | Self::SandboxError(_) => StatusCode::BAD_GATEWAY,

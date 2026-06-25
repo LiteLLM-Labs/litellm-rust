@@ -1,11 +1,11 @@
 use axum::http::{header, HeaderMap, HeaderValue};
-use serde_json::Value;
 
 use crate::{
     errors::GatewayError,
     sdk::{
         providers::transform::{ProviderRequest, Transformation},
         router::Deployment,
+        types::MessagesRequest,
     },
 };
 
@@ -15,16 +15,20 @@ const DEFAULT_ANTHROPIC_VERSION: &str = "2023-06-01";
 pub struct AnthropicTransformation;
 
 impl Transformation for AnthropicTransformation {
-    fn transform_request(
+    fn provider_id(&self) -> &'static str {
+        "anthropic"
+    }
+
+    fn transform_messages_request(
         &self,
-        mut body: Value,
+        mut body: MessagesRequest,
         deployment: &Deployment,
         inbound_headers: &HeaderMap,
     ) -> Result<ProviderRequest, GatewayError> {
-        if body.get("model").and_then(Value::as_str) != Some(deployment.upstream_model.as_str()) {
-            body["model"] = Value::String(deployment.upstream_model.clone());
+        if body.model != deployment.upstream_model {
+            body.model = deployment.upstream_model.clone();
         }
-        let stream = body.get("stream").and_then(Value::as_bool).unwrap_or(false);
+        let stream = body.stream.unwrap_or(false);
 
         let mut headers = HeaderMap::new();
         headers.insert(
