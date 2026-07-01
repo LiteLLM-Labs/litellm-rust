@@ -1,3 +1,4 @@
+pub mod adaptive_router;
 pub mod agents;
 pub mod capabilities;
 pub mod credential_overrides;

@@ -7,6 +7,7 @@ use crate::{
     errors::GatewayError,
     http::llm,
     proxy::{auth::master_key::require_master_key, state::AppState},
+    sdk::adaptive_router,
 };
 
 pub async fn responses(
@@ -19,12 +20,17 @@ pub async fn responses(
         state.config.general_settings.master_key.as_deref(),
     )?;
 
-    let body: Value = serde_json::from_slice(&body).map_err(GatewayError::InvalidJson)?;
+    let mut body: Value = serde_json::from_slice(&body).map_err(GatewayError::InvalidJson)?;
     let model = body
         .get("model")
         .and_then(Value::as_str)
-        .ok_or(GatewayError::MissingModel)?;
-    let route = state.router.resolve(model)?;
+        .ok_or(GatewayError::MissingModel)?
+        .to_owned();
+    let decision = adaptive_router::maybe_route(&state, &model, &mut body, &headers).await?;
+    let resolved_model = decision
+        .as_ref()
+        .map_or(model.as_str(), |decision| decision.chosen_model.as_str());
+    let route = state.router.resolve(resolved_model)?;
 
     let prepared = route
         .handler
@@ -33,8 +39,9 @@ pub async fn responses(
 
     let upstream =
         llm::send_request(&state.http, route.deployment.responses_url(), prepared).await?;
-    let response_headers = route
+    let mut response_headers = route
         .handler
         .transform_response_headers(upstream.headers(), stream);
+    adaptive_router::apply_response_header(&mut response_headers, &decision);
     Ok(llm::build_response(upstream, response_headers).await)
 }

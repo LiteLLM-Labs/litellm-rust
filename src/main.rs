@@ -94,6 +94,9 @@ async fn serve_gateway(args: ServeArgs) -> Result<(), Box<dyn std::error::Error>
         model_cost_map,
         db,
     )?);
+    if let Some(pool) = state.db.as_ref() {
+        state.adaptive_router.hydrate(pool).await?;
+    }
 
     let addr: SocketAddr = format!("{}:{}", args.host, args.port).parse()?;
     let app: AxumRouter = router(state).layer(TraceLayer::new_for_http());

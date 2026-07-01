@@ -31,8 +31,10 @@ fn test_config(api_base: String) -> GatewayConfig {
                 model: "anthropic/claude-sonnet-4-5".to_owned(),
                 api_key: Some("sk-ant-test".to_owned()),
                 api_base: Some(api_base),
+                adaptive_router_config: None,
                 extra: Default::default(),
             },
+            model_info: None,
         }],
         mcp_servers: HashMap::new(),
         general_settings: GeneralSettings {

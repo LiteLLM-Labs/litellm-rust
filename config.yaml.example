@@ -13,6 +13,38 @@ model_list:
       api_key: os.environ/OPENAI_API_KEY
       api_base: https://api.openai.com
 
+  # [BETA] Adaptive Router — classifies each request (code, writing,
+  # analysis, ...) and routes to whichever of `available_models` currently
+  # scores best on quality vs. cost, learning from satisfaction signals in
+  # later turns. Requires general_settings.database_url to remember what it
+  # learns across restarts. See docs/adaptive_router.md.
+  # - model_name: claude-frontier
+  #   litellm_params:
+  #     model: anthropic/claude-opus-4-8
+  #     api_key: os.environ/ANTHROPIC_API_KEY
+  #   model_info:
+  #     input_cost_per_token: 0.000015
+  #     adaptive_router_preferences:
+  #       quality_tier: 3        # 1=budget, 2=mid, 3=frontier
+  #       strengths: ["code_generation", "analytical_reasoning"]
+  # - model_name: claude-budget
+  #   litellm_params:
+  #     model: anthropic/claude-haiku-4-5
+  #     api_key: os.environ/ANTHROPIC_API_KEY
+  #   model_info:
+  #     input_cost_per_token: 0.0000008
+  #     adaptive_router_preferences:
+  #       quality_tier: 1
+  #       strengths: ["factual_lookup"]
+  # - model_name: my-router
+  #   litellm_params:
+  #     model: auto_router/adaptive_router
+  #     adaptive_router_config:
+  #       available_models: ["claude-frontier", "claude-budget"]
+  #       weights:
+  #         quality: 0.7   # raise this if quality complaints; lower if bill too high
+  #         cost: 0.3      # must sum to 1.0 with quality
+
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   database_url: os.environ/DATABASE_URL
