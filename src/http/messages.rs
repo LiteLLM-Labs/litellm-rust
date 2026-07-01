@@ -7,6 +7,7 @@ use crate::{
     errors::GatewayError,
     http::{credential_overrides, llm},
     proxy::{auth::master_key::require_any_gateway_key, state::AppState},
+    sdk::adaptive_router,
 };
 
 pub async fn messages(
@@ -16,12 +17,17 @@ pub async fn messages(
 ) -> Result<Response, GatewayError> {
     require_any_gateway_key(&headers, &state)?;
 
-    let body: Value = serde_json::from_slice(&body).map_err(GatewayError::InvalidJson)?;
+    let mut body: Value = serde_json::from_slice(&body).map_err(GatewayError::InvalidJson)?;
     let model = body
         .get("model")
         .and_then(Value::as_str)
-        .ok_or(GatewayError::MissingModel)?;
-    let route = credential_overrides::apply(&state, state.router.resolve(model)?).await?;
+        .ok_or(GatewayError::MissingModel)?
+        .to_owned();
+    let decision = adaptive_router::maybe_route(&state, &model, &mut body, &headers).await?;
+    let resolved_model = decision
+        .as_ref()
+        .map_or(model.as_str(), |decision| decision.chosen_model.as_str());
+    let route = credential_overrides::apply(&state, state.router.resolve(resolved_model)?).await?;
 
     let prepared = route
         .handler
@@ -30,8 +36,9 @@ pub async fn messages(
 
     let upstream =
         llm::send_request(&state.http, route.deployment.messages_url(), prepared).await?;
-    let response_headers = route
+    let mut response_headers = route
         .handler
         .transform_response_headers(upstream.headers(), stream);
+    adaptive_router::apply_response_header(&mut response_headers, &decision);
     Ok(llm::build_response(upstream, response_headers).await)
 }

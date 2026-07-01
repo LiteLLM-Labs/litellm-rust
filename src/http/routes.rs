@@ -7,6 +7,7 @@ use axum::{
 
 use crate::{
     http::{
+        adaptive_router,
         agents::events,
         capabilities::capabilities,
         health::health,
@@ -28,6 +29,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/health", get(health))
         .route("/event", get(events))
         .route("/api/capabilities", get(capabilities))
+        .route(
+            "/adaptive_router/{router_name}/state",
+            get(adaptive_router::state),
+        )
         .route(
             "/api/providers",
             get(crate::http::provider_credentials::list),

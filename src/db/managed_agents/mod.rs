@@ -1,3 +1,4 @@
+pub mod adaptive_router;
 pub mod files;
 pub mod inbox;
 pub mod loops;

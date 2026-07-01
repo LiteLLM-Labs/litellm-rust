@@ -1101,6 +1101,7 @@ dependencies = [
  "dotenvy",
  "futures-util",
  "http",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

@@ -2,7 +2,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     errors::GatewayError,
-    proxy::config::GatewayConfig,
+    proxy::config::{GatewayConfig, ADAPTIVE_ROUTER_MODEL},
     sdk::providers::transform::{ProviderRegistry, Transformation},
 };
 
@@ -45,6 +45,11 @@ impl Router {
 
         for entry in &config.model_list {
             let model = &entry.litellm_params.model;
+            if model == ADAPTIVE_ROUTER_MODEL {
+                // Virtual model: resolved dynamically by the adaptive router,
+                // not registered as a direct upstream route.
+                continue;
+            }
             let Some((provider_id, upstream_model)) = model.split_once('/') else {
                 return Err(GatewayError::InvalidConfig(format!(
                     "model must include provider prefix (e.g. anthropic/...), got {model}"
@@ -153,8 +158,10 @@ mod tests {
                     model: "anthropic/claude-sonnet-4-5".to_owned(),
                     api_key: Some("sk".to_owned()),
                     api_base: None,
+                    adaptive_router_config: None,
                     extra: Default::default(),
                 },
+                model_info: None,
             }],
             mcp_servers: HashMap::new(),
             general_settings: Default::default(),
@@ -179,8 +186,10 @@ mod tests {
                     model: "anthropic/*".to_owned(),
                     api_key: Some("sk".to_owned()),
                     api_base: None,
+                    adaptive_router_config: None,
                     extra: Default::default(),
                 },
+                model_info: None,
             }],
             mcp_servers: HashMap::new(),
             general_settings: Default::default(),
@@ -205,8 +214,10 @@ mod tests {
                     model: "anthropic/*".to_owned(),
                     api_key: Some("sk".to_owned()),
                     api_base: None,
+                    adaptive_router_config: None,
                     extra: Default::default(),
                 },
+                model_info: None,
             }],
             mcp_servers: HashMap::new(),
             general_settings: Default::default(),
@@ -231,8 +242,10 @@ mod tests {
                         model: "anthropic/claude-sonnet-4-5".to_owned(),
                         api_key: Some("sk".to_owned()),
                         api_base: None,
+                        adaptive_router_config: None,
                         extra: Default::default(),
                     },
+                    model_info: None,
                 },
                 ModelEntry {
                     model_name: "anthropic/*".to_owned(),
@@ -240,8 +253,10 @@ mod tests {
                         model: "anthropic/*".to_owned(),
                         api_key: Some("sk".to_owned()),
                         api_base: None,
+                        adaptive_router_config: None,
                         extra: Default::default(),
                     },
+                    model_info: None,
                 },
             ],
             mcp_servers: HashMap::new(),

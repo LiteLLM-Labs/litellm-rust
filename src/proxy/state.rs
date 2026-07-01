@@ -7,7 +7,7 @@ use crate::{
     mcp::registry::McpServerRegistry,
     model_prices::ModelCostMap,
     proxy::{auth::api_keys::GatewayApiKeyStore, config::GatewayConfig},
-    sdk::router::Router,
+    sdk::{adaptive_router::AdaptiveRouterState, router::Router},
 };
 
 #[derive(Debug)]
@@ -20,6 +20,7 @@ pub struct AppState {
     pub agent_runs: AgentRunStore,
     pub db: Option<PgPool>,
     pub api_keys: GatewayApiKeyStore,
+    pub adaptive_router: AdaptiveRouterState,
 }
 
 impl AppState {
@@ -39,6 +40,7 @@ impl AppState {
         model_cost_map: ModelCostMap,
         db: Option<PgPool>,
     ) -> Result<Self, GatewayError> {
+        let adaptive_router = AdaptiveRouterState::from_config(&config);
         Ok(Self {
             mcp_servers: McpServerRegistry::from_config(&config)?,
             config,
@@ -48,6 +50,7 @@ impl AppState {
             agent_runs: AgentRunStore::default(),
             db,
             api_keys: GatewayApiKeyStore::default(),
+            adaptive_router,
         })
     }
 }

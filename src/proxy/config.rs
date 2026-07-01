@@ -38,6 +38,7 @@ pub struct GeneralSettings {
 pub struct ModelEntry {
     pub model_name: String,
     pub litellm_params: LiteLlmParams,
+    pub model_info: Option<ConfigModelInfo>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -45,9 +46,40 @@ pub struct LiteLlmParams {
     pub model: String,
     pub api_key: Option<String>,
     pub api_base: Option<String>,
+    pub adaptive_router_config: Option<AdaptiveRouterConfig>,
 
     #[serde(flatten)]
     pub extra: HashMap<String, serde_yaml::Value>,
+}
+
+/// The provider prefix used to mark a `model_list` entry as a virtual
+/// adaptive router rather than a real upstream model.
+pub const ADAPTIVE_ROUTER_MODEL: &str = "auto_router/adaptive_router";
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ConfigModelInfo {
+    pub input_cost_per_token: Option<f64>,
+    pub output_cost_per_token: Option<f64>,
+    pub adaptive_router_preferences: Option<AdaptiveRouterPreferences>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AdaptiveRouterPreferences {
+    pub quality_tier: u8,
+    #[serde(default)]
+    pub strengths: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AdaptiveRouterConfig {
+    pub available_models: Vec<String>,
+    pub weights: AdaptiveRouterWeights,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AdaptiveRouterWeights {
+    pub quality: f64,
+    pub cost: f64,
 }
 
 pub fn load_config(path: &Path) -> Result<GatewayConfig, GatewayError> {
@@ -129,6 +161,7 @@ fn validate(config: &GatewayConfig) -> Result<(), GatewayError> {
         &config.model_list,
         config.general_settings.database_url.is_some(),
     )?;
+    validate_adaptive_router_entries(&config.model_list)?;
     validate_mcp_servers(&config.mcp_servers)?;
     validate_agents(
         &config.agents,
@@ -169,6 +202,10 @@ fn validate_model_entries(
             )));
         }
 
+        if entry.litellm_params.model == ADAPTIVE_ROUTER_MODEL {
+            continue;
+        }
+
         if entry
             .litellm_params
             .api_key
@@ -181,6 +218,74 @@ fn validate_model_entries(
                 "{} is missing litellm_params.api_key",
                 entry.model_name
             )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_adaptive_router_entries(entries: &[ModelEntry]) -> Result<(), GatewayError> {
+    for entry in entries {
+        if entry.litellm_params.model != ADAPTIVE_ROUTER_MODEL {
+            continue;
+        }
+
+        let router_config = entry.litellm_params.adaptive_router_config.as_ref().ok_or_else(|| {
+            GatewayError::InvalidConfig(format!(
+                "{} uses {ADAPTIVE_ROUTER_MODEL} but is missing litellm_params.adaptive_router_config",
+                entry.model_name
+            ))
+        })?;
+
+        if router_config.available_models.is_empty() {
+            return Err(GatewayError::InvalidConfig(format!(
+                "{}: adaptive_router_config.available_models cannot be empty",
+                entry.model_name
+            )));
+        }
+
+        let weight_sum = router_config.weights.quality + router_config.weights.cost;
+        if (weight_sum - 1.0).abs() > 1e-6 {
+            return Err(GatewayError::InvalidConfig(format!(
+                "{}: adaptive_router_config.weights.quality + weights.cost must sum to 1.0, got {weight_sum}",
+                entry.model_name
+            )));
+        }
+
+        for available in &router_config.available_models {
+            let target = entries.iter().find(|e| &e.model_name == available).ok_or_else(|| {
+                GatewayError::InvalidConfig(format!(
+                    "{}: adaptive_router_config.available_models references unknown model_name {available}",
+                    entry.model_name
+                ))
+            })?;
+
+            let preferences = target
+                .model_info
+                .as_ref()
+                .and_then(|info| info.adaptive_router_preferences.as_ref())
+                .ok_or_else(|| {
+                    GatewayError::InvalidConfig(format!(
+                        "{available}: must declare model_info.adaptive_router_preferences.quality_tier to be used by an adaptive router"
+                    ))
+                })?;
+
+            if !(1..=3).contains(&preferences.quality_tier) {
+                return Err(GatewayError::InvalidConfig(format!(
+                    "{available}: adaptive_router_preferences.quality_tier must be 1, 2, or 3, got {}",
+                    preferences.quality_tier
+                )));
+            }
+
+            let has_cost = target
+                .model_info
+                .as_ref()
+                .and_then(|info| info.input_cost_per_token)
+                .is_some();
+            if !has_cost {
+                return Err(GatewayError::InvalidConfig(format!(
+                    "{available}: must declare model_info.input_cost_per_token to be used by an adaptive router"
+                )));
+            }
         }
     }
     Ok(())
